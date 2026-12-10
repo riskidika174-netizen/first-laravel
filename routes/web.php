@@ -1,26 +1,15 @@
 <?php
 
 use App\Http\Controllers\MahasiswaController;
-use App\Http\Controllers\PegawaiController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-  Route::get('/', [PegawaiController::class, 'index']);
-});
+Route::get('/', [MahasiswaController::class, 'dashboard'])
+    ->name('dashboard');
 
-Route::get('/pegawai', [PegawaiController::class, 'index'])
-    ->name('pegawai.index');
+Route::get('/mahasiswa/statistik', [MahasiswaController::class, 'statistics'])
+    ->name('mahasiswa.statistics');
 
-Route::get('/pegawai/{id}/edit', [PegawaiController::class, 'edit'])
-    ->name('pegawai.edit');
-
-Route::put('/pegawai/{id}', [PegawaiController::class, 'update'])
-    ->name('pegawai.update');
-
-Route::delete('/pegawai/{id}', [PegawaiController::class, 'destroy'])
-    ->name('pegawai.destroy');
-
-Route::group(['prefix' => 'latihan'], function () {
+Route::group([], function () {
     // Daftar & Pencarian Mahasiswa
     Route::get('/mahasiswa', [MahasiswaController::class, 'index'])
         ->name('mahasiswa.index');
@@ -46,4 +35,8 @@ Route::group(['prefix' => 'latihan'], function () {
         ->name('mahasiswa.restore');
     Route::get('/mahasiswa/{id}/force-delete', [MahasiswaController::class, 'forceDelete'])
         ->name('mahasiswa.forceDelete');
+
+    // Output JSON relasi Mahasiswa + Prodi
+    Route::get('/mahasiswa/json', [MahasiswaController::class, 'json'])
+        ->name('mahasiswa.json');
 });

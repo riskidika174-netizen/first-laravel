@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Controllers\Controller;
 use App\Models\Mahasiswa;
 use App\Models\Prodi;
 use Illuminate\Http\Request;
@@ -10,31 +9,87 @@ use Illuminate\Http\Request;
 class MahasiswaController extends Controller
 {
     /**
-     * Display a listing of the resource.
+     * Display the dashboard summary with only five students.
      */
-    public function index()
+    public function dashboard()
     {
-        // --- Contoh query Eloquent yang sudah ada ---
-        // 1. Mengambil seluruh baris data (Collection)
-        $semua_mahasiswa = Mahasiswa::all();
-        // 2. Mencari 1 baris berdasarkan Primary Key id = 1
-        $mahasiswa_by_id = Mahasiswa::find(1);
-        // 3. Mencari data atau melempar HTTP 404 jika kosong
-        $mahasiswa_or_fail = Mahasiswa::findOrFail(1);
-        // 4. Mengambil baris pertama jenis_kelamin = 'L'
-        $mhs_laki = Mahasiswa::where("jenis_kelamin", "L")->first();
-        // 5. Pencarian kata kunci dengan operator LIKE
-        $hasil_cari = Mahasiswa::where("nama", "LIKE", "%Ahmad%")->get();
-        // 6. Fungsi Agregasi (count, max, min)
-        $jumlah_total      = Mahasiswa::count();
-        $jumlah_perempuan  = Mahasiswa::where("jenis_kelamin", "P")->count();
-        $tgl_lahir_termuda = Mahasiswa::max("tanggal_lahir");
-        $tgl_lahir_tertua  = Mahasiswa::min("tanggal_lahir");
+        $mahasiswa = Mahasiswa::with('prodi')
+            ->latest('id')
+            ->limit(5)
+            ->get();
+        $prodi = Prodi::orderBy('id', 'asc')->get();
+        $trashCount = Mahasiswa::onlyTrashed()->count();
+        $totalMahasiswa = Mahasiswa::count();
+        $totalLakiLaki = Mahasiswa::where('jenis_kelamin', 'L')->count();
+        $totalPerempuan = Mahasiswa::where('jenis_kelamin', 'P')->count();
 
-        // --- Query utama untuk halaman daftar mahasiswa ---
-        $mahasiswa = Mahasiswa::with('prodi')->paginate(5);
+        return view('mahasiswa.dashboard', compact(
+            'mahasiswa',
+            'prodi',
+            'trashCount',
+            'totalMahasiswa',
+            'totalLakiLaki',
+            'totalPerempuan'
+        ));
+    }
 
-        return view('mahasiswa.list', compact('mahasiswa'));
+    /**
+     * Display gender statistics for active students.
+     */
+    public function statistics()
+    {
+        $totalMahasiswa = Mahasiswa::count();
+        $totalLakiLaki = Mahasiswa::where('jenis_kelamin', 'L')->count();
+        $totalPerempuan = Mahasiswa::where('jenis_kelamin', 'P')->count();
+
+        return view('mahasiswa.statistics', [
+            'totalMahasiswa' => $totalMahasiswa,
+            'totalLakiLaki' => $totalLakiLaki,
+            'totalPerempuan' => $totalPerempuan,
+            'persentaseLakiLaki' => $totalMahasiswa > 0 ? round(($totalLakiLaki / $totalMahasiswa) * 100, 1) : 0,
+            'persentasePerempuan' => $totalMahasiswa > 0 ? round(($totalPerempuan / $totalMahasiswa) * 100, 1) : 0,
+            'trashCount' => Mahasiswa::onlyTrashed()->count(),
+        ]);
+    }
+
+    /**
+     * Display a listing of the resource with search & prodi filter.
+     */
+    public function index(Request $request)
+    {
+        $keyword = $request->get('keyword');
+        $prodi_id = $request->get('prodi_id');
+
+        $query = Mahasiswa::with('prodi');
+
+        if (!empty($keyword)) {
+            $query->where(function ($q) use ($keyword) {
+                $q->where('nama', 'LIKE', "%{$keyword}%")
+                    ->orWhere('nim', 'LIKE', "%{$keyword}%");
+            });
+        }
+
+        if (!empty($prodi_id)) {
+            $query->where('prodi_id', $prodi_id);
+        }
+
+        $mahasiswa = $query->orderBy('id', 'asc')->paginate(10)->withQueryString();
+        $prodi = Prodi::orderBy('id', 'asc')->get();
+        $trashCount = Mahasiswa::onlyTrashed()->count();
+        $totalMahasiswa = Mahasiswa::count();
+        $totalLakiLaki = Mahasiswa::where('jenis_kelamin', 'L')->count();
+        $totalPerempuan = Mahasiswa::where('jenis_kelamin', 'P')->count();
+
+        return view('mahasiswa.list', compact(
+            'mahasiswa',
+            'prodi',
+            'keyword',
+            'prodi_id',
+            'trashCount',
+            'totalMahasiswa',
+            'totalLakiLaki',
+            'totalPerempuan'
+        ));
     }
 
     /**
@@ -42,7 +97,7 @@ class MahasiswaController extends Controller
      */
     public function create()
     {
-        $prodi = Prodi::all();
+        $prodi = Prodi::orderBy('id', 'asc')->get();
 
         return view('mahasiswa.create', compact('prodi'));
     }
@@ -53,28 +108,30 @@ class MahasiswaController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            "prodi_id"      => "nullable|exists:prodi,id",
-            "nim"           => "required|max:15|unique:mahasiswa,nim",
-            "nama"          => "required|max:100",
-            "jenis_kelamin" => "required|in:L,P",
-            "tanggal_lahir" => "required|date",
-            "alamat"        => "required",
-            "email"         => "required|email",
-            "no_hp"         => "required|max:15",
+            'prodi_id'      => 'nullable|exists:prodi,id',
+            'nim'           => 'required|max:15|unique:mahasiswa,nim',
+            'nama'          => 'required|max:100',
+            'jenis_kelamin' => 'required|in:L,P',
+            'tanggal_lahir' => 'required|date',
+            'alamat'        => 'required',
+            'email'         => 'required|email',
+            'no_hp'         => 'required|max:15',
         ]);
 
         Mahasiswa::create($validated);
 
-        return redirect()->route("mahasiswa.index")
-            ->with("status", "Data mahasiswa berhasil ditambahkan!");
+        return redirect()->route('mahasiswa.index')
+            ->with('status', 'Data mahasiswa berhasil ditambahkan!');
     }
 
     /**
-     * Display the specified resource.
+     * Display the specified resource as JSON with prodi relation.
      */
     public function show(string $id)
     {
-        //
+        $mahasiswa = Mahasiswa::with('prodi')->findOrFail($id);
+
+        return response()->json($mahasiswa);
     }
 
     /**
@@ -82,7 +139,10 @@ class MahasiswaController extends Controller
      */
     public function edit(string $id)
     {
-        //
+        $mahasiswa = Mahasiswa::findOrFail($id);
+        $prodi = Prodi::orderBy('id', 'asc')->get();
+
+        return view('mahasiswa.edit', compact('mahasiswa', 'prodi'));
     }
 
     /**
@@ -90,10 +150,23 @@ class MahasiswaController extends Controller
      */
     public function update(Request $request, string $id)
     {
-        // 3. Perbarui data dengan findOrFail() & save()
-        $mhs         = Mahasiswa::findOrFail($id);
-        $mhs->alamat = $request->input('alamat', 'Jl. Melati Indah No. 5');
-        $mhs->save();
+        $mhs = Mahasiswa::findOrFail($id);
+
+        $validated = $request->validate([
+            'prodi_id'      => 'nullable|exists:prodi,id',
+            'nim'           => "required|max:15|unique:mahasiswa,nim,{$id}",
+            'nama'          => 'required|max:100',
+            'jenis_kelamin' => 'required|in:L,P',
+            'tanggal_lahir' => 'required|date',
+            'alamat'        => 'required',
+            'email'         => 'required|email',
+            'no_hp'         => 'required|max:15',
+        ]);
+
+        $mhs->update($validated);
+
+        return redirect()->route('mahasiswa.index')
+            ->with('status', "Data {$mhs->nama} berhasil diperbarui!");
     }
 
     /**
@@ -101,7 +174,7 @@ class MahasiswaController extends Controller
      */
     public function destroy(string $id)
     {
-        //
+        return $this->delete($id);
     }
 
     /**
@@ -111,6 +184,9 @@ class MahasiswaController extends Controller
     {
         $mhs = Mahasiswa::findOrFail($id);
         $mhs->delete();
+
+        return redirect()->route('mahasiswa.index')
+            ->with('status', "Data {$mhs->nama} dipindahkan ke Trash.");
     }
 
     /**
@@ -118,8 +194,12 @@ class MahasiswaController extends Controller
      */
     public function trash()
     {
-        $terhapus = Mahasiswa::onlyTrashed()->get();
-        return response()->json($terhapus);
+        $mahasiswa = Mahasiswa::with('prodi')
+            ->onlyTrashed()
+            ->orderBy('deleted_at', 'desc')
+            ->paginate(10);
+
+        return view('mahasiswa.trash', compact('mahasiswa'));
     }
 
     /**
@@ -127,8 +207,11 @@ class MahasiswaController extends Controller
      */
     public function restore(string $id)
     {
-        $mhs = Mahasiswa::onlyTrashed()->findOrFail($id);
+        $mhs = Mahasiswa::withTrashed()->findOrFail($id);
         $mhs->restore();
+
+        return redirect()->route('mahasiswa.index')
+            ->with('status', "Data {$mhs->nama} berhasil dipulihkan!");
     }
 
     /**
@@ -138,5 +221,18 @@ class MahasiswaController extends Controller
     {
         $mhs = Mahasiswa::onlyTrashed()->findOrFail($id);
         $mhs->forceDelete();
+
+        return redirect()->route('mahasiswa.trash')
+            ->with('status', 'Data dihapus permanen.');
+    }
+
+    /**
+     * Representasi JSON seluruh mahasiswa beserta relasi prodi.
+     */
+    public function json()
+    {
+        $mahasiswa = Mahasiswa::with('prodi')->orderBy('id', 'asc')->get();
+
+        return response()->json($mahasiswa);
     }
 }
